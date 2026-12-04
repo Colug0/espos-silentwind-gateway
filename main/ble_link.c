@@ -316,7 +316,11 @@ void ble_link_disconnect(void)
 {
     uint16_t conn = s_conn;
     if (conn != BLE_HS_CONN_HANDLE_NONE) {
-        ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+        (void)ble_gap_terminate(conn, BLE_ERR_REM_USER_CONN_TERM);
+    } else {
+        /* Still connecting: the cancel ends in a failed CONNECT event. An
+         * error means no attempt is pending. */
+        (void)ble_gap_conn_cancel();
     }
 }
 

@@ -65,7 +65,8 @@ esp_err_t ble_link_connect(const ble_addr_t *addr);
 /* Writes to the controller's RX characteristic, without response. */
 esp_err_t ble_link_send(const uint8_t *data, size_t len);
 
-/* Ends the connection, if any; GW_EV_DISCONNECTED follows. */
+/* Ends the connection (GW_EV_DISCONNECTED follows) or cancels a pending
+ * connect (GW_EV_CONNECT_FAIL follows). */
 void ble_link_disconnect(void);
 
 /* "AA:BB:CC:DD:EE:FF" <-> addr. Parsing sets the public address type. */

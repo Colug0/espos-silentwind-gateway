@@ -22,6 +22,7 @@
 #include "esp_timer.h"
 #include "espos_config.h"
 #include "espos_event.h"
+#include "espos_net.h"
 #include "espos_sk.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -235,7 +236,7 @@ static void handle(const gw_event_t *ev)
         }
         break;
     case GW_EV_CONNECT_FAIL:
-        if (g.state == ST_CONNECTING) {
+        if (g.state == ST_CONNECTING || g.state == ST_CLOSING) {
             char why[48];
             snprintf(why, sizeof why, "connection failed (%d)", ev->reason);
             retry_later(why);
@@ -385,6 +386,11 @@ esp_err_t gateway_start(void)
                                   ESPOS_EVENT_UPDATE_FINISHED};
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
         ESP_RETURN_ON_ERROR(espos_event_subscribe(ids[i], on_espos_event, NULL), TAG, "subscribe");
+    }
+    /* The station may have its IP before the subscription above. */
+    if (espos_net_is_up()) {
+        gw_event_t up = {.type = GW_EV_NET_UP};
+        xQueueSend(s_queue, &up, 0);
     }
     declare_wind_meta();
     ESP_RETURN_ON_ERROR(ble_link_init(s_queue), TAG, "ble");

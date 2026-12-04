@@ -9,6 +9,7 @@ idf_component_register(
     SRCS app_main.c ble_link.c gateway.c
     INCLUDE_DIRS "."
     PRIV_REQUIRES silentwind_proto espos_core espos_sk espos_ota espos_config espos_event
+                 espos_net
                  nvs_flash bt freertos esp_timer)
 
 espos_config_add_descriptor(config/silentwind.json)
