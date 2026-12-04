@@ -42,7 +42,7 @@ espOS. This repo is the BLE link and the decoding on top.
 
 ## Invariants
 
-1. **Bluetooth callbacks copy and return.** They run on the Bluedroid task;
+1. **Bluetooth callbacks copy and return.** They run on the NimBLE host task;
    anything that waits (Signal K, NVS) runs on the gateway's own task.
 2. **A stale value never looks fresh.** When the controller stops answering,
    stop sending its values rather than repeating the last ones.
@@ -51,10 +51,13 @@ espOS. This repo is the BLE link and the decoding on top.
 
 ## Board facts that bite
 
-* **No PSRAM.** Internal RAM is the only heap. Bluedroid, WiFi and the TLS
+* **No PSRAM.** Internal RAM is the only heap. NimBLE, WiFi and the TLS
   handshake to Signal K share it. Log the heap's low-water mark and watch it.
 * **4 MB flash:** each app slot is 1728 KB. Check the image size after every
-  change that adds a component.
+  change that adds a component. Measured on espOS 0.37.0 with the same GATT
+  calls: NimBLE 1476 KB, Bluedroid 1604 KB. That is why this firmware uses
+  NimBLE and not espos_ble's Bluedroid GATT client; it follows espos_ble's
+  flow (service-filtered discovery, write without response), not its code.
 * The DevKit's auto-reset into download mode does not work on the bench
   board: hold BOOT, press EN, release BOOT.
 * `espos_start_opts_t.board` is `"ESP32-WROOM-32 DevKit"` and the CMake
