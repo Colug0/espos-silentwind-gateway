@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Thomas Christoffel
+# SPDX-License-Identifier: Apache-2.0
+#
+# espos_ota and espos_sk are listed although app_main.c does not call them:
+# espOS consumers build with IDF's MINIMAL_BUILD, so a component nothing
+# requires is not compiled, and espos_start() starts only what is in the
+# build. Without espos_ota the device could never be updated in the field.
+idf_component_register(
+    SRCS app_main.c
+    INCLUDE_DIRS "."
+    PRIV_REQUIRES espos_core espos_sk espos_ota espos_config nvs_flash)

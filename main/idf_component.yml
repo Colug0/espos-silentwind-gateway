@@ -1,0 +1,5 @@
+## espOS components come from the espos/ submodule, which pins its own
+## registry dependencies (cJSON, mDNS, LittleFS); a copy here could only
+## disagree with them.
+dependencies:
+  idf: ">=6.0.0"

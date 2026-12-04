@@ -1,0 +1,23 @@
+# espos-silentwind-gateway: only what differs from espOS.
+# espos_project_prologue() puts espos/sdkconfig.d/espos.defaults (+ .esp32)
+# first; later files win. Delete build/sdkconfig after changing anything here:
+# defaults reach a fresh sdkconfig only.
+
+# ---- Target: classic ESP32, chip revision 3.0 or later (espOS pins
+# ESP32_REV_MIN_3 for RSA app signing).
+CONFIG_IDF_TARGET="esp32"
+
+# ---- Bluetooth: Bluedroid with the GATT client, BLE only. The GATT client
+# follows espOS's espos_ble (service-filtered discovery, write without
+# response), which is Bluedroid-based. BLE-only leaves the Classic part of the
+# controller out; an SPP fallback to the controller would need dual mode.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BT_GATTC_ENABLE=y
+CONFIG_BT_GATTS_ENABLE=n
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BT_CLASSIC_ENABLED=n
+CONFIG_BT_BTU_TASK_STACK_SIZE=8192
+
+# ---- Trace facility for stack high-water marks (espos-memory-budget)
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
