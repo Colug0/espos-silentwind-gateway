@@ -7,17 +7,21 @@
 # ESP32_REV_MIN_3 for RSA app signing).
 CONFIG_IDF_TARGET="esp32"
 
-# ---- Bluetooth: Bluedroid with the GATT client, BLE only. The GATT client
-# follows espOS's espos_ble (service-filtered discovery, write without
-# response), which is Bluedroid-based. BLE-only leaves the Classic part of the
-# controller out; an SPP fallback to the controller would need dual mode.
+# ---- Bluetooth: NimBLE as a central, one connection, no pairing. The image
+# has to fit a 1728 KB app slot (4mb.csv). Measured with the same GATT calls
+# on espOS 0.37.0 / IDF 6.1.1: no Bluetooth 1284 KB, Bluedroid 1604 KB,
+# Bluedroid without SMP 1540 KB, NimBLE 1476 KB.
+# These keys are only known once main/ requires `bt`: espOS builds with
+# MINIMAL_BUILD, and Kconfig of a component outside the build is ignored.
 CONFIG_BT_ENABLED=y
-CONFIG_BT_BLUEDROID_ENABLED=y
-CONFIG_BT_GATTC_ENABLE=y
-CONFIG_BT_GATTS_ENABLE=n
-CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
-CONFIG_BT_CLASSIC_ENABLED=n
-CONFIG_BT_BTU_TASK_STACK_SIZE=8192
+CONFIG_BT_BLUEDROID_ENABLED=n
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
+CONFIG_BT_NIMBLE_ROLE_OBSERVER=y
+CONFIG_BT_NIMBLE_ROLE_PERIPHERAL=n
+CONFIG_BT_NIMBLE_ROLE_BROADCASTER=n
+CONFIG_BT_NIMBLE_SECURITY_ENABLE=n
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 
 # ---- Trace facility for stack high-water marks (espos-memory-budget)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y

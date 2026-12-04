@@ -34,7 +34,7 @@ reviews:
         ## Scope
 
         espos-silentwind-gateway is classic-ESP32 firmware on espOS: it keeps
-        a Bluedroid BLE connection to a Silentwind hybrid charge controller
+        a NimBLE connection to a Silentwind hybrid charge controller
         (BM77 radio), polls live data once a second and sends the values to
         Signal K. There are no host tests yet; weigh claims of "tested"
         against whether the PR shows device output.
@@ -47,7 +47,7 @@ reviews:
         - Characteristic discovery stays inside the transparent UART service's
           handle range; flag a discovery over the whole range.
         - Writes to the controller are write without response.
-        - Bluetooth callbacks run on the Bluedroid task: copy and return,
+        - Bluetooth callbacks run on the NimBLE host task: copy and return,
           never block.
         - A stale value never looks fresh: no repeating the last value when
           the controller stops answering.
@@ -89,5 +89,5 @@ knowledge_base:
         The base this firmware builds on, pinned as the espos/ submodule at a
         release tag: the CMake prologue, sdkconfig layers, partition tables,
         the httpd, the Signal K client, OTA, the /api/v1 routes, and
-        espos_ble, whose GATT client this firmware follows. A submodule
+        espos_ble, whose GATT flow this firmware follows on NimBLE. A submodule
         bump must build against the new tag.
