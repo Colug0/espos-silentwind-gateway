@@ -9,6 +9,7 @@
  */
 #include "ble_link.h"
 
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -38,15 +39,19 @@ static const ble_uuid128_t RX_UUID = BLE_UUID128_INIT(0xb3, 0x9b, 0x72, 0x34, 0x
 static QueueHandle_t s_events;
 static uint8_t s_own_addr_type;
 
-/* Written only on the NimBLE host task. The gateway task reads s_conn and
- * s_rx_val in ble_link_send() after GW_EV_READY; a stale handle there only
- * makes NimBLE refuse the write. */
-static volatile bool s_scanning;
+/* Both tasks touch this state. s_scanning, s_conn and s_rx_val are read and
+ * written on both, so they are atomic. s_want is written by the gateway task
+ * before ble_gap_disc() and only read by scan_cb() after it; the discovery
+ * handles are reset by the gateway task in ble_link_connect() while no link
+ * exists and written by the host task during discovery. NimBLE's host lock,
+ * taken inside both calls, orders those hand-overs. */
+static atomic_bool s_scanning;
 static bool s_want_set;
 static ble_addr_t s_want;
-static volatile uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
+static _Atomic uint16_t s_conn = BLE_HS_CONN_HANDLE_NONE;
 static uint16_t s_svc_start, s_svc_end;
-static uint16_t s_tx_val, s_rx_val, s_cccd;
+static uint16_t s_tx_val, s_cccd;
+static _Atomic uint16_t s_rx_val;
 static uint16_t s_chr_defs[MAX_CHRS];
 static size_t s_chr_count;
 
@@ -91,18 +96,16 @@ static int scan_cb(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_DISC: {
         const struct ble_gap_disc_desc *d = &event->disc;
         bool match = s_want_set ? memcmp(d->addr.val, s_want.val, sizeof s_want.val) == 0 : name_matches(d);
-        if (!s_scanning || !match) {
+        if (!match || !atomic_exchange(&s_scanning, false)) {
             return 0;
         }
-        s_scanning = false;
         ble_gap_disc_cancel();
         gw_event_t ev = {.type = GW_EV_FOUND, .addr = d->addr};
         post(&ev);
         return 0;
     }
     case BLE_GAP_EVENT_DISC_COMPLETE:
-        if (s_scanning) {
-            s_scanning = false;
+        if (atomic_exchange(&s_scanning, false)) {
             post_type(GW_EV_SCAN_DONE, event->disc_complete.reason);
         }
         return 0;
@@ -132,8 +135,7 @@ esp_err_t ble_link_scan(const ble_addr_t *want, uint32_t duration_ms)
 
 void ble_link_scan_stop(void)
 {
-    if (s_scanning) {
-        s_scanning = false;
+    if (atomic_exchange(&s_scanning, false)) {
         ble_gap_disc_cancel();
     }
 }
@@ -291,6 +293,9 @@ static int gap_cb(struct ble_gap_event *event, void *arg)
 
 esp_err_t ble_link_connect(const ble_addr_t *addr)
 {
+    if (s_conn != BLE_HS_CONN_HANDLE_NONE) {
+        return ESP_ERR_INVALID_STATE; /* discovery state belongs to that link */
+    }
     s_svc_start = s_svc_end = 0;
     s_tx_val = s_rx_val = s_cccd = 0;
     s_chr_count = 0;
@@ -305,10 +310,11 @@ esp_err_t ble_link_connect(const ble_addr_t *addr)
 esp_err_t ble_link_send(const uint8_t *data, size_t len)
 {
     uint16_t conn = s_conn;
-    if (conn == BLE_HS_CONN_HANDLE_NONE || !s_rx_val) {
+    uint16_t rx = s_rx_val;
+    if (conn == BLE_HS_CONN_HANDLE_NONE || !rx) {
         return ESP_ERR_INVALID_STATE;
     }
-    int rc = ble_gattc_write_no_rsp_flat(conn, s_rx_val, data, (uint16_t)len);
+    int rc = ble_gattc_write_no_rsp_flat(conn, rx, data, (uint16_t)len);
     return rc == 0 ? ESP_OK : ESP_FAIL;
 }
 

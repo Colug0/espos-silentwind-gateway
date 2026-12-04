@@ -245,6 +245,10 @@ static void handle(const gw_event_t *ev)
     case GW_EV_READY:
         if (g.state == ST_CONNECTING) {
             on_ready();
+        } else {
+            /* Came up after we gave up on it (cancel too late): close it, or
+             * it would hold the controller. */
+            ble_link_disconnect();
         }
         break;
     case GW_EV_DISCONNECTED: {
@@ -299,10 +303,16 @@ static void step(void)
     case ST_CLOSING:
         /* The disconnect event moves on; this only catches a lost one. */
         if (t - g.phase_started_ms > CONNECT_GUARD_MS) {
+            ble_link_disconnect();
             retry_later("no disconnect event");
         }
         break;
     case ST_SCANNING:
+        /* The end-of-scan event can be lost (full queue, host reset). */
+        if (t - g.phase_started_ms > SCAN_MS + CONNECT_GUARD_MS) {
+            ble_link_scan_stop();
+            retry_later("scan did not end");
+        }
         break;
     }
 }
