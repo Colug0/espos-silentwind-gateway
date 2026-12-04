@@ -29,7 +29,7 @@ static int s_failed;
 #define NEAR(actual, expected, tol)                                                                \
     do {                                                                                           \
         double a_ = (actual), e_ = (expected);                                                     \
-        if (fabs(a_ - e_) > (tol)) {                                                               \
+        if (!(fabs(a_ - e_) <= (tol))) { /* also fails on NaN */                                   \
             printf("FAIL %s:%d: %s = %.3f, expected %.3f\n", __FILE__, __LINE__, #actual, a_, e_); \
             s_failed++;                                                                            \
         }                                                                                          \
@@ -61,6 +61,18 @@ static void hex(const char *s, uint8_t out[SW_FRAME_LEN])
         sscanf(s + 2 * i, "%2x", &v);
         out[i] = (uint8_t)v;
     }
+}
+
+/* Sets byte i to v and fixes the checksum, so only that byte is wrong. */
+static void patch(uint8_t f[SW_FRAME_LEN], size_t i, uint8_t v)
+{
+    f[i] = v;
+    unsigned sum = 0;
+    for (size_t k = 4; k < SW_FRAME_LEN - 2; k++) {
+        sum += f[k];
+    }
+    f[SW_FRAME_LEN - 2] = (uint8_t)(sum >> 8);
+    f[SW_FRAME_LEN - 1] = (uint8_t)sum;
 }
 
 static void test_request(void)
@@ -99,6 +111,16 @@ static void test_only_live_data_decodes(void)
     CHECK(!sw_proto_decode_live(f, sizeof f, &v));
     hex(NORMAL, f);
     f[0] = 0x00; /* broken header, checksum still fine (bytes 0-3 are not summed) */
+    CHECK(!sw_proto_decode_live(f, sizeof f, &v));
+    hex(NORMAL, f);
+    patch(f, 4, 0x00); /* sender is not the controller */
+    CHECK(sw_proto_checksum_ok(f, sizeof f));
+    CHECK(!sw_proto_decode_live(f, sizeof f, &v));
+    hex(NORMAL, f);
+    patch(f, 7, 0x00); /* data length 0 */
+    CHECK(!sw_proto_decode_live(f, sizeof f, &v));
+    hex(NORMAL, f);
+    patch(f, 6, 0x01); /* data length 0x0120 */
     CHECK(!sw_proto_decode_live(f, sizeof f, &v));
 }
 
@@ -154,11 +176,8 @@ static void test_zero_battery_voltage(void)
     uint8_t f[SW_FRAME_LEN];
     sw_live_t v;
     hex(NORMAL, f);
-    /* Battery voltage 0, checksum fixed up. */
-    unsigned sum = (unsigned)(f[SW_FRAME_LEN - 2] << 8 | f[SW_FRAME_LEN - 1]) - f[10] - f[11];
-    f[10] = f[11] = 0;
-    f[SW_FRAME_LEN - 2] = (uint8_t)(sum >> 8);
-    f[SW_FRAME_LEN - 1] = (uint8_t)sum;
+    patch(f, 10, 0); /* battery voltage 0 */
+    patch(f, 11, 0);
     CHECK(sw_proto_decode_live(f, sizeof f, &v));
     CHECK(!v.charge_a_ok);
     CHECK(v.charge_a == 0.0f);

@@ -9,6 +9,7 @@
 #define DATA_LEN 32
 #define CMD_LIVE_DATA 0x00
 #define REPLY_LIVE_DATA 0x06
+#define ADDR_CONTROLLER 0x29
 #define STATUS_WIND_BRAKE 0x40
 #define VOLTS 2560.0f
 #define AMPS 1280.0f
@@ -56,7 +57,8 @@ bool sw_proto_checksum_ok(const uint8_t *frame, size_t len)
 bool sw_proto_decode_live(const uint8_t *frame, size_t len, sw_live_t *out)
 {
     if (!sw_proto_checksum_ok(frame, len) || memcmp(frame, HEADER, sizeof HEADER) != 0 ||
-        frame[5] != REPLY_LIVE_DATA) {
+        frame[4] != ADDR_CONTROLLER || frame[5] != REPLY_LIVE_DATA || frame[6] != 0x00 ||
+        frame[7] != DATA_LEN) {
         return false;
     }
     const uint8_t *d = frame + DATA_OFS;

@@ -48,7 +48,8 @@ void sw_proto_live_request(uint8_t out[SW_FRAME_LEN]);
 bool sw_proto_checksum_ok(const uint8_t *frame, size_t len);
 
 /* Decodes a live-data reply. False, and out untouched, for anything else:
- * wrong length, header or checksum, or another command's reply. */
+ * wrong length, header or checksum, a sender other than addr 0x29, another
+ * command's reply, or a data length other than 0x0020. */
 bool sw_proto_decode_live(const uint8_t *frame, size_t len, sw_live_t *out);
 
 /* Reassembles frames from notification chunks. A reply normally arrives in
