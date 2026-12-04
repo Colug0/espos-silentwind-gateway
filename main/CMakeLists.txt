@@ -8,4 +8,4 @@
 idf_component_register(
     SRCS app_main.c
     INCLUDE_DIRS "."
-    PRIV_REQUIRES espos_core espos_sk espos_ota espos_config nvs_flash)
+    PRIV_REQUIRES silentwind_proto espos_core espos_sk espos_ota espos_config nvs_flash)

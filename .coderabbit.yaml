@@ -36,8 +36,9 @@ reviews:
         espos-silentwind-gateway is classic-ESP32 firmware on espOS: it keeps
         a NimBLE connection to a Silentwind hybrid charge controller
         (BM77 radio), polls live data once a second and sends the values to
-        Signal K. There are no host tests yet; weigh claims of "tested"
-        against whether the PR shows device output.
+        Signal K. Host tests (test/host, gcc) cover only the frame codec in
+        components/silentwind_proto; for anything else weigh claims of
+        "tested" against whether the PR shows device output.
 
         ## Invariants (AGENTS.md)
 

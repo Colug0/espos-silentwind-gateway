@@ -16,6 +16,8 @@ espOS. This repo is the BLE link and the decoding on top.
 | Path | What |
 |---|---|
 | `main/` | `app_main.c` (espOS start) |
+| `components/silentwind_proto` | Frame codec: live-data request, checksum, decoding, reassembly of split notifications. Plain C, no ESP-IDF |
+| `test/host` | Host tests with real controller replies: `bash test/host/run.sh` (gcc, no ESP-IDF). CI job `host-test` |
 
 ## The controller (BM77) and its protocol
 

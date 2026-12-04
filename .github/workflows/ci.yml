@@ -18,6 +18,17 @@ permissions:
   contents: read
 
 jobs:
+  # The frame codec against real controller replies, with the runner's gcc.
+  # Needs neither ESP-IDF nor the espos submodule.
+  host-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: run host tests
+        run: bash test/host/run.sh
+
   firmware:
     runs-on: ubuntu-latest
     strategy:
