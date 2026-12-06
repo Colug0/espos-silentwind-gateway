@@ -1,0 +1,64 @@
+{
+  "namespace": "silentwind",
+  "version": 1,
+  "title": "Silentwind controller",
+  "description": "Which charge controller the gateway reads, and where its values go.",
+  "keys": [
+    {
+      "name": "enabled",
+      "type": "bool",
+      "default": true,
+      "title": "Read the controller",
+      "description": "Off: the gateway leaves the controller alone, so the phone app can connect to it.",
+      "restart_required": true
+    },
+    {
+      "name": "mac",
+      "type": "string",
+      "default": "",
+      "maxLength": 17,
+      "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$|^$",
+      "title": "Controller Bluetooth address",
+      "description": "Empty: the gateway connects to the first controller named WIN-POWER it finds and stores its address here. Clear it to search again."
+    },
+    {
+      "name": "id",
+      "type": "string",
+      "default": "silentwind",
+      "maxLength": 32,
+      "pattern": "^[A-Za-z0-9_-]+$",
+      "title": "Name in Signal K",
+      "description": "The <id> in electrical.chargers.<id>, electrical.wind.<id> and electrical.solar.<id>.",
+      "restart_required": true
+    },
+    {
+      "name": "poll_ms",
+      "type": "int",
+      "default": 1000,
+      "min": 500,
+      "max": 60000,
+      "unit": "ms",
+      "title": "Poll interval",
+      "description": "How often the gateway asks the controller for live data. The phone app asks once a second."
+    },
+    {
+      "name": "sk_host",
+      "type": "string",
+      "default": "",
+      "maxLength": 63,
+      "title": "Signal K server",
+      "description": "IP address or host name of the Signal K server. It needs a data connection of type Signal K, UDP, on the port below. Empty: nothing is sent.",
+      "restart_required": true
+    },
+    {
+      "name": "sk_port",
+      "type": "int",
+      "default": 4123,
+      "min": 1,
+      "max": 65535,
+      "title": "Signal K UDP port",
+      "description": "The port of that UDP data connection.",
+      "restart_required": true
+    }
+  ]
+}

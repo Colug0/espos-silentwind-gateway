@@ -4,19 +4,22 @@ ESP-IDF 6 firmware for a **classic ESP32** (WROOM-32 DevKit, ESP32-D0WD-V3,
 chip revision 3.0, 4 MB flash, **no PSRAM**). It holds a BLE connection to a
 **Silentwind hybrid wind/solar charge controller** (Microchip BM77 radio,
 advertises as `WIN-POWER`), asks it for live data once a second and sends the
-values to Signal K as deltas.
+values to Signal K as deltas over **UDP**, to a server data connection of type
+Signal K / UDP.
 
 Built on **espOS** (`espos/` submodule, pinned to a release tag): WiFi,
-provisioning portal, config store and web UI, Signal K discovery, token,
-deltas, REST, mDNS, health watchdog, logs, core dump and signed OTA are
-espOS. This repo is the BLE link and the decoding on top.
+provisioning portal, config store and web UI, REST, mDNS, health watchdog,
+logs, core dump and signed OTA are espOS. **espOS's Signal K client is not
+built:** without PSRAM its 51 KB and a TLS handshake do not fit next to WiFi
+and NimBLE (see "Board facts"). This repo is the BLE link, the decoding and
+the UDP sender.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `main/` | `app_main.c` (espOS start) |
-| `components/silentwind_proto` | Frame codec: live-data request, checksum, decoding, reassembly of split notifications. Plain C, no ESP-IDF |
+| `main/` | `app_main.c` (espOS start; the gateway starts in its `before_network` hook), `ble_link.c` (NimBLE central), `gateway.c` (task: scan, connect, poll, timeouts, backoff), `sk_udp.c` (UDP sender), `config/silentwind.json` (settings) |
+| `components/silentwind_proto` | Frame codec: live-data request, checksum, decoding, reassembly of split notifications. Signal K delta JSON (`silentwind_delta.c`). Plain C, no ESP-IDF |
 | `test/host` | Host tests with real controller replies: `bash test/host/run.sh` (gcc, no ESP-IDF). CI job `host-test` |
 
 ## The controller (BM77) and its protocol
@@ -45,7 +48,7 @@ espOS. This repo is the BLE link and the decoding on top.
 ## Invariants
 
 1. **Bluetooth callbacks copy and return.** They run on the NimBLE host task;
-   anything that waits (Signal K, NVS) runs on the gateway's own task.
+   anything that waits (sending, NVS) runs on the gateway's own task.
 2. **A stale value never looks fresh.** When the controller stops answering,
    stop sending its values rather than repeating the last ones.
 3. **Only the live-data request goes to the controller.** No other command,
@@ -53,8 +56,15 @@ espOS. This repo is the BLE link and the decoding on top.
 
 ## Board facts that bite
 
-* **No PSRAM.** Internal RAM is the only heap. NimBLE, WiFi and the TLS
-  handshake to Signal K share it. Log the heap's low-water mark and watch it.
+* **No PSRAM.** Internal RAM is the only heap (187 KB free at `app_main`).
+  Measured per stage on the WROOM-32: httpd 29 KB, WiFi 45 KB, NimBLE 37 KB,
+  OTA 10 KB, mDNS 6 KB, espOS's Signal K client 51 KB. With that client
+  NimBLE failed to start, and after one TLS handshake the largest free block
+  was 16 KB, too small for the next (24 KB). So: no `espos_sk`, deltas over
+  UDP, NimBLE started before the network (it then leaves the rest in one
+  block), smaller WiFi and NimBLE buffers (`sdkconfig.defaults`). About 95 KB
+  stay free. The gateway logs heap and stack reserve once a minute; check
+  them after every change.
 * **4 MB flash:** each app slot is 1728 KB. Check the image size after every
   change that adds a component. Measured on espOS 0.37.0 with the same GATT
   calls: NimBLE 1476 KB, Bluedroid 1604 KB. That is why this firmware uses
@@ -101,7 +111,9 @@ what differs, a git-ignored `sdkconfig.local` takes bench overrides. Defaults
 reach a fresh `sdkconfig` only, so delete it after changing any of them.
 
 Verify on the device: `curl http://<device>/api/v1/logs?limit=200`,
-`/api/v1/system/info`, `/api/v1/sk/status`.
+`/api/v1/system/info`. On the server: the paths under
+`/signalk/v1/api/vessels/self/electrical`, their timestamps one second apart.
+The history API fills gaps with the last value, so it cannot show outages.
 
 ## The test server is the boat
 

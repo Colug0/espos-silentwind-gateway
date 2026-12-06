@@ -14,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "silentwind_delta.h"
 #include "silentwind_proto.h"
 
 static int s_failed;
@@ -223,6 +224,68 @@ static void test_reassembly(void)
     CHECK(!sw_rx_feed(&rx, whole, SW_FRAME_LEN - 1, got));
 }
 
+static sw_live_t sample(void)
+{
+    sw_live_t v = {.battery_v = 12.962f, .wind_v = 5.825f, .wind_a = 1.65f, .wind_w = 9.611f,
+                   .solar_v = 11.921f, .solar_a = 1.062f, .solar_w = 12.664f, .charge_w = 22.275f,
+                   .charge_a = 1.718f, .charge_a_ok = true, .wind_braked = false};
+    return v;
+}
+
+static void test_delta_live(void)
+{
+    sw_live_t v = sample();
+    char buf[1024];
+    size_t n = sw_delta_live(buf, sizeof buf, "sw", &v);
+    CHECK(n == strlen(buf));
+    CHECK(strncmp(buf, "{\"updates\":[{\"values\":[{\"path\":", 31) == 0);
+    CHECK(strcmp(buf + n - 4, "]}]}") == 0);
+    CHECK(strstr(buf, "{\"path\":\"electrical.chargers.sw.voltage\",\"value\":12.962}") != NULL);
+    CHECK(strstr(buf, "{\"path\":\"electrical.chargers.sw.current\",\"value\":1.718}") != NULL);
+    CHECK(strstr(buf, "{\"path\":\"electrical.wind.sw.brake\",\"value\":false}") != NULL);
+    CHECK(strstr(buf, "{\"path\":\"electrical.solar.sw.panelPower\",\"value\":12.664}") != NULL);
+    CHECK(strstr(buf, ",,") == NULL && strstr(buf, "[,") == NULL);
+
+    v.wind_braked = true;
+    sw_delta_live(buf, sizeof buf, "sw", &v);
+    CHECK(strstr(buf, "\"electrical.wind.sw.brake\",\"value\":true}") != NULL);
+}
+
+static void test_delta_leaves_out_bad_values(void)
+{
+    sw_live_t v = sample();
+    v.charge_a_ok = false;
+    v.wind_w = NAN;
+    char buf[1024];
+    CHECK(sw_delta_live(buf, sizeof buf, "sw", &v) > 0);
+    CHECK(strstr(buf, "chargers.sw.current") == NULL);
+    CHECK(strstr(buf, "wind.sw.power") == NULL);
+    CHECK(strstr(buf, "nan") == NULL && strstr(buf, "NAN") == NULL);
+    CHECK(strstr(buf, ",,") == NULL);
+}
+
+static void test_delta_too_small(void)
+{
+    sw_live_t v = sample();
+    char buf[1024];
+    size_t full = sw_delta_live(buf, sizeof buf, "sw", &v);
+    CHECK(sw_delta_live(buf, full, "sw", &v) == 0); /* no room for the NUL */
+    CHECK(buf[0] == '\0');
+    CHECK(sw_delta_live(buf, full + 1, "sw", &v) == full);
+    CHECK(sw_delta_live(buf, 0, "sw", &v) == 0);
+}
+
+static void test_delta_wind_meta(void)
+{
+    char buf[640];
+    size_t n = sw_delta_wind_meta(buf, sizeof buf, "sw");
+    CHECK(n > 0 && n == strlen(buf));
+    CHECK(strncmp(buf, "{\"updates\":[{\"meta\":[", 21) == 0);
+    CHECK(strstr(buf, "{\"path\":\"electrical.wind.sw.voltage\",\"value\":{\"units\":\"V\"") != NULL);
+    CHECK(strstr(buf, "{\"path\":\"electrical.wind.sw.brake\",\"value\":{\"description\"") != NULL);
+    CHECK(strcmp(buf + n - 4, "]}]}") == 0);
+}
+
 int main(void)
 {
     test_request();
@@ -233,6 +296,10 @@ int main(void)
     test_power_is_v_times_a();
     test_zero_battery_voltage();
     test_reassembly();
+    test_delta_live();
+    test_delta_leaves_out_bad_values();
+    test_delta_too_small();
+    test_delta_wind_meta();
     if (s_failed) {
         printf("%d check(s) failed\n", s_failed);
         return 1;
