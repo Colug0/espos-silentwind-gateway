@@ -15,6 +15,7 @@
 #include <strings.h>
 
 #include "esp_bt.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "host/util/util.h"
 #include "nimble/nimble_port.h"
@@ -365,14 +366,20 @@ esp_err_t ble_link_init(QueueHandle_t events)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "classic memory not released: %s", esp_err_to_name(err));
     }
+    const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+    size_t free_before = heap_caps_get_free_size(caps), largest_before = heap_caps_get_largest_free_block(caps);
     err = nimble_port_init();
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "nimble_port_init: %s", esp_err_to_name(err));
+        /* NimBLE reports a failed buffer allocation as plain ESP_FAIL. */
+        ESP_LOGE(TAG, "nimble_port_init: %s; internal heap before %u free, %u largest", esp_err_to_name(err),
+                 (unsigned)free_before, (unsigned)largest_before);
         return err;
     }
     ble_hs_cfg.sync_cb = on_sync;
     ble_hs_cfg.reset_cb = on_reset;
     nimble_port_freertos_init(host_task);
+    ESP_LOGI(TAG, "nimble up: internal heap %u -> %u free", (unsigned)free_before,
+             (unsigned)heap_caps_get_free_size(caps));
     return ESP_OK;
 }
 

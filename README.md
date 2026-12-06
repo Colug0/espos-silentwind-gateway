@@ -3,10 +3,10 @@
 Puts the live data of a **Silentwind hybrid wind/solar charge controller** into
 Signal K. An ESP32 near the controller keeps a Bluetooth LE connection to it,
 asks for live data once a second and sends the values to your Signal K server
-over WiFi.
+over WiFi, as Signal K deltas over UDP.
 
-> **Status: early development.** Nothing works yet; this README describes the
-> goal.
+> **Status: early development.** Runs on one boat; settings and paths may
+> still change.
 
 ## What appears in Signal K
 
@@ -25,7 +25,8 @@ over WiFi.
 | `electrical.solar.<id>.panelCurrent` | A | solar panel current |
 | `electrical.solar.<id>.panelPower` | W | solar panel power |
 
-Nothing is needed on the server side apart from approving the device once.
+The values come only from fresh replies: when the controller stops answering,
+nothing is sent and the values age on the server.
 
 ## Hardware
 
@@ -43,11 +44,23 @@ switch the gateway off.
 
 ## First setup
 
-1. Join the `espOS-xxxx` WiFi network the device opens and enter your boat's
+1. In the Signal K admin UI, add a data connection: **Server → Data
+   Connections → Add**, Data Type *Signal K*, Signal K Source *UDP*, port
+   `4123`, self handling *No self mapping*. Restart Signal K.
+2. Join the `espOS-xxxx` WiFi network the device opens and enter your boat's
    WiFi.
-2. Approve the device's access request in Signal K under
-   **Security → Access Requests**.
-3. In the device's web UI, enter the controller's Bluetooth address and an id.
+3. In the device's web UI, under **Silentwind controller**, set *Signal K
+   server* to the server's IP address and restart the device.
+
+The device finds the controller by its name `WIN-POWER` and stores its address.
+To pair it with another controller, clear the address.
+
+The UDP connection has no login: anything on the boat's network can send to
+that port. That is why the device needs no access approval, and why the port
+should not be reachable from outside the boat.
+
+**Why not the usual Signal K login over HTTPS?** The ESP32 without PSRAM has
+too little memory for Bluetooth, WiFi and a TLS connection at once.
 
 ## Updates
 

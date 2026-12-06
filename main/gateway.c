@@ -6,9 +6,9 @@
  * counts as gone. BLE callbacks and espOS events reach it only as queued
  * gw_event_t.
  *
- * Values go out with ESPOS_SK_PUB_LIVE: sent while the stream is up, dropped
- * while it is not. When the controller stops answering nothing is sent, so
- * the server sees the values age instead of a stale reading that looks fresh.
+ * Values go out as Signal K deltas over UDP (sk_udp.c), one per reply. When
+ * the controller stops answering nothing is sent, so the server sees the
+ * values age instead of a stale reading that looks fresh.
  */
 #include "gateway.h"
 
@@ -23,10 +23,11 @@
 #include "espos_config.h"
 #include "espos_event.h"
 #include "espos_net.h"
-#include "espos_sk.h"
+#include "sk_udp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "silentwind_delta.h"
 #include "silentwind_proto.h"
 
 static const char *TAG = "gateway";
@@ -57,7 +58,8 @@ static struct {
     ble_addr_t found;
     sw_rx_t rx;
     char id[33];
-    uint32_t replies, bad_frames;
+    int64_t next_meta_ms;
+    uint32_t replies, bad_frames, send_errors;
 } g;
 
 static int64_t now_ms(void)
@@ -67,58 +69,45 @@ static int64_t now_ms(void)
 
 /* ------------------------------------------------------------ Signal K */
 
-static void path(char *out, size_t size, const char *group, const char *leaf)
+#define META_EVERY_MS (10 * 60 * 1000)
+
+static void send_delta(const char *buf, size_t n)
 {
-    snprintf(out, size, "electrical.%s.%s.%s", group, g.id, leaf);
+    if (n == 0) {
+        ESP_LOGW(TAG, "delta does not fit, dropped");
+        return;
+    }
+    esp_err_t err = sk_udp_send(buf, n);
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) { /* closed: no host set or no network */
+        g.send_errors++;
+    }
 }
 
-static void pub_number(const char *group, const char *leaf, double v)
-{
-    static const espos_sk_pub_opts_t live = {.flags = ESPOS_SK_PUB_LIVE};
-    char p[96];
-    path(p, sizeof p, group, leaf);
-    espos_sk_publish_number_opts(NULL, p, v, &live);
-}
-
+/* One delta per reply, sent only for a fresh frame: when the controller goes
+ * quiet, nothing is sent and the values age on the server. */
 static void publish(const sw_live_t *v)
 {
-    static const espos_sk_pub_opts_t live = {.flags = ESPOS_SK_PUB_LIVE};
-    pub_number("chargers", "voltage", v->battery_v);
-    pub_number("chargers", "power", v->charge_w);
-    if (v->charge_a_ok) {
-        pub_number("chargers", "current", v->charge_a);
-    }
-    pub_number("wind", "voltage", v->wind_v);
-    pub_number("wind", "current", v->wind_a);
-    pub_number("wind", "power", v->wind_w);
-    char p[96];
-    path(p, sizeof p, "wind", "brake");
-    espos_sk_publish_json_opts(NULL, p, v->wind_braked ? "true" : "false", &live);
-    pub_number("solar", "panelVoltage", v->solar_v);
-    pub_number("solar", "panelCurrent", v->solar_a);
-    pub_number("solar", "panelPower", v->solar_w);
+    static char buf[1024];
+    send_delta(buf, sw_delta_live(buf, sizeof buf, g.id, v));
 }
 
-/* electrical.wind is not in the Signal K specification, so the server knows
- * no units for it. */
-static void declare_wind_meta(void)
+/* Sent again now and then: the server keeps meta only in memory, and a
+ * restart there forgets it. */
+static void send_wind_meta(void)
 {
-    static const struct {
-        const char *leaf, *meta;
-    } m[] = {
-        {"voltage", "{\"units\":\"V\",\"description\":\"Wind turbine voltage\"}"},
-        {"current", "{\"units\":\"A\",\"description\":\"Wind turbine current\"}"},
-        {"power", "{\"units\":\"W\",\"description\":\"Wind turbine power\"}"},
-        {"brake", "{\"description\":\"Wind turbine braked\"}"},
-    };
-    char p[96];
-    for (size_t i = 0; i < sizeof m / sizeof m[0]; i++) {
-        path(p, sizeof p, "wind", m[i].leaf);
-        esp_err_t err = espos_sk_declare_meta(p, m[i].meta, (uint32_t)g.poll_ms);
-        if (err != ESP_OK) {
-            ESP_LOGW(TAG, "meta for %s not declared: %s", p, esp_err_to_name(err));
-        }
+    static char buf[640];
+    send_delta(buf, sw_delta_wind_meta(buf, sizeof buf, g.id));
+}
+
+static void open_sink(void)
+{
+    esp_err_t err = sk_udp_open();
+    if (err == ESP_ERR_INVALID_STATE) {
+        ESP_LOGW(TAG, "no Signal K host set (silentwind.sk_host): values are not sent");
+    } else if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Signal K sink not opened: %s", esp_err_to_name(err));
     }
+    g.next_meta_ms = now_ms();
 }
 
 /* ------------------------------------------------------- state changes */
@@ -191,6 +180,10 @@ static void on_notify(const gw_event_t *ev)
     }
     g.replies++;
     g.last_reply_ms = now_ms();
+    if (g.last_reply_ms >= g.next_meta_ms) {
+        g.next_meta_ms = g.last_reply_ms + META_EVERY_MS;
+        send_wind_meta();
+    }
     publish(&v);
 }
 
@@ -202,9 +195,11 @@ static void handle(const gw_event_t *ev)
         break;
     case GW_EV_NET_UP:
         g.net_up = true;
+        open_sink(); /* the address may have changed */
         break;
     case GW_EV_NET_DOWN:
         g.net_up = false; /* an open link stays; scanning waits */
+        sk_udp_close();
         break;
     case GW_EV_UPDATE_STARTED:
         g.updating = true;
@@ -320,10 +315,11 @@ static void step(void)
 static void log_budget(void)
 {
     const uint32_t caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
-    ESP_LOGI(TAG, "heap %u free, %u largest, %u min; stack reserve %u; replies %lu, bad %lu",
+    ESP_LOGI(TAG, "heap %u free, %u largest, %u min; stack reserve %u; replies %lu, bad %lu, send errors %lu",
              (unsigned)heap_caps_get_free_size(caps), (unsigned)heap_caps_get_largest_free_block(caps),
              (unsigned)heap_caps_get_minimum_free_size(caps), (unsigned)uxTaskGetStackHighWaterMark(NULL),
-             (unsigned long)g.replies, (unsigned long)g.bad_frames);
+             (unsigned long)g.replies, (unsigned long)g.bad_frames,
+             (unsigned long)g.send_errors);
 }
 
 static void task(void *arg)
@@ -402,7 +398,6 @@ esp_err_t gateway_start(void)
         gw_event_t up = {.type = GW_EV_NET_UP};
         xQueueSend(s_queue, &up, 0);
     }
-    declare_wind_meta();
     ESP_RETURN_ON_ERROR(ble_link_init(s_queue), TAG, "ble");
     if (xTaskCreate(task, "silentwind_gw", TASK_STACK, NULL, 5, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
