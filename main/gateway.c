@@ -59,6 +59,7 @@ static struct {
     sw_rx_t rx;
     char id[33];
     int64_t next_meta_ms;
+    int64_t sink_retry_ms; /* 0: no retry pending */
     uint32_t replies, bad_frames, send_errors;
 } g;
 
@@ -70,6 +71,7 @@ static int64_t now_ms(void)
 /* ------------------------------------------------------------ Signal K */
 
 #define META_EVERY_MS (10 * 60 * 1000)
+#define SINK_RETRY_MS 30000
 
 static void send_delta(const char *buf, size_t n)
 {
@@ -101,11 +103,15 @@ static void send_wind_meta(void)
 
 static void open_sink(void)
 {
+    g.sink_retry_ms = 0;
     esp_err_t err = sk_udp_open();
     if (err == ESP_ERR_INVALID_STATE) {
         ESP_LOGW(TAG, "no Signal K host set (silentwind.sk_host): values are not sent");
     } else if (err != ESP_OK) {
-        ESP_LOGW(TAG, "Signal K sink not opened: %s", esp_err_to_name(err));
+        /* A name may not resolve yet right after the network comes up. */
+        ESP_LOGW(TAG, "Signal K sink not opened: %s; retrying in %d s", esp_err_to_name(err),
+                 SINK_RETRY_MS / 1000);
+        g.sink_retry_ms = now_ms() + SINK_RETRY_MS;
     }
     g.next_meta_ms = now_ms();
 }
@@ -199,6 +205,7 @@ static void handle(const gw_event_t *ev)
         break;
     case GW_EV_NET_DOWN:
         g.net_up = false; /* an open link stays; scanning waits */
+        g.sink_retry_ms = 0;
         sk_udp_close();
         break;
     case GW_EV_UPDATE_STARTED:
@@ -265,6 +272,9 @@ static void handle(const gw_event_t *ev)
 static void step(void)
 {
     int64_t t = now_ms();
+    if (g.net_up && g.sink_retry_ms && t >= g.sink_retry_ms) {
+        open_sink();
+    }
     switch (g.state) {
     case ST_IDLE:
         if (g.synced && g.net_up && !g.updating && t >= g.next_attempt_ms) {
