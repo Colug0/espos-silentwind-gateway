@@ -105,7 +105,7 @@ jobs:
     if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: write
-    uses: signalk-espOS/espOS/.github/workflows/release-firmware.yml@ffa11564ef37a90996258bebacd453a2d9da2eef # v0.37.0
+    uses: signalk-espOS/espOS/.github/workflows/release-firmware.yml@6c6a060b5ab20209c1893b9efeb24763013c2ac2 # v0.37.1
     with:
       name: silentwind-gateway
       builds: '[{"target": "esp32"}]'
