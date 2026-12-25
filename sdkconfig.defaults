@@ -25,3 +25,26 @@ CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
 
 # ---- Trace facility for stack high-water marks (espos-memory-budget)
 CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+
+# ---- Internal RAM. No PSRAM: with espOS's Signal K client NimBLE found 32 KB
+# free (16 KB largest block) and could not allocate its buffers. Measured per
+# stage of espos_start() on the WROOM-32: httpd 29 KB, WiFi 45 KB, Signal K
+# client 51 KB, OTA 10 KB, mDNS 6 KB, NimBLE 37 KB. The Signal K client is not
+# built (main/CMakeLists.txt) and NimBLE starts before the network
+# (app_main.c).
+# HTTP server task: 6 KB instead of 8.
+CONFIG_ESPOS_HTTPD_STACK_SIZE=6144
+# WiFi: a few deltas a second need neither aggregation nor deep queues.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+CONFIG_ESP_WIFI_AMPDU_TX_ENABLED=n
+CONFIG_ESP_WIFI_AMPDU_RX_ENABLED=n
+# NimBLE: one link, 42-byte frames.
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=8
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=8
+CONFIG_BT_NIMBLE_TRANSPORT_ACL_FROM_LL_COUNT=8
+CONFIG_BT_NIMBLE_TRANSPORT_EVT_COUNT=12
+# NimBLE logs every GATT write at INFO: once a second that flushed the 16 KB
+# log ring within seconds.
+CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
